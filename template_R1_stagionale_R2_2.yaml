@@ -1,0 +1,146 @@
+# BEGIN BYME CLIMATE R1 STAGIONALE R2.2
+- triggers:
+  - trigger: knx.telegram
+    destination:
+    - 1/4/122
+    group_value_write: true
+    group_value_response: true
+    group_value_read: false
+    incoming: true
+    outgoing: false
+  conditions:
+  - condition: template
+    value_template: '{{ trigger.source == ''1.0.4'' and trigger.payload is sequence and trigger.payload is not string and
+      trigger.payload | length == 4 and (trigger.payload | select(''integer'') | list | length == 4) and (trigger.payload
+      | min >= 0) and (trigger.payload | max <= 255) }}'
+  sensor:
+  - name: ByMe Giorno Temperatura
+    unique_id: byme_climate_giorno_temperatura
+    default_entity_id: sensor.byme_climate_giorno_temperatura
+    state: '{{ (((trigger.payload[2] // 128) * 256 + trigger.payload[3] - 100) / 10) | round(1) }}'
+    device_class: temperature
+    unit_of_measurement: °C
+    state_class: measurement
+    attributes:
+      ultimo_telegramma: '{{ now().isoformat() }}'
+  - name: ByMe Giorno Setpoint
+    unique_id: byme_climate_giorno_setpoint
+    default_entity_id: sensor.byme_climate_giorno_setpoint
+    state: '{{ ((trigger.payload[1] + (100 if (trigger.payload[0] // 32) % 2 else 50)) / 10) | round(1) if trigger.payload[1]
+      <= 250 else none }}'
+    device_class: temperature
+    unit_of_measurement: °C
+    state_class: measurement
+    attributes:
+      ultimo_telegramma: '{{ now().isoformat() }}'
+  - name: ByMe Giorno Modalita
+    unique_id: byme_climate_giorno_modalita
+    default_entity_id: sensor.byme_climate_giorno_modalita
+    state: '{{ {0:''off'',1:''forced_off'',2:''off_a_tempo'',3:''antigelo'',4:''riduzione_notturna'',5:''riduzione_notturna_a_tempo'',6:''manuale'',7:''manuale_a_tempo'',8:''automatico''}.get(trigger.payload[0]
+      % 16, ''sconosciuto'') }}'
+    attributes:
+      ultimo_telegramma: '{{ now().isoformat() }}'
+      payload_hex: '{{ ''%02X %02X %02X %02X'' | format(*trigger.payload) }}'
+      sorgente: '{{ trigger.source }}'
+      stagione: '{{ ''condizionamento'' if (trigger.payload[0] // 32) % 2 else ''riscaldamento'' }}'
+      rele_bit: '{{ trigger.payload[0] // 128 }}'
+      centralizzato_bit: '{{ (trigger.payload[0] // 16) % 2 }}'
+      terziario_bit: '{{ (trigger.payload[0] // 64) % 2 }}'
+      temporizzazione_raw: '{{ trigger.payload[2] % 128 }}'
+- triggers:
+  - trigger: knx.telegram
+    destination:
+    - 1/4/130
+    group_value_write: true
+    group_value_response: true
+    group_value_read: false
+    incoming: true
+    outgoing: false
+  conditions:
+  - condition: template
+    value_template: '{{ trigger.source == ''1.0.39'' and trigger.payload is sequence and trigger.payload is not string and
+      trigger.payload | length == 4 and (trigger.payload | select(''integer'') | list | length == 4) and (trigger.payload
+      | min >= 0) and (trigger.payload | max <= 255) }}'
+  sensor:
+  - name: ByMe Notte Temperatura
+    unique_id: byme_climate_notte_temperatura
+    default_entity_id: sensor.byme_climate_notte_temperatura
+    state: '{{ (((trigger.payload[2] // 128) * 256 + trigger.payload[3] - 100) / 10) | round(1) }}'
+    device_class: temperature
+    unit_of_measurement: °C
+    state_class: measurement
+    attributes:
+      ultimo_telegramma: '{{ now().isoformat() }}'
+  - name: ByMe Notte Setpoint
+    unique_id: byme_climate_notte_setpoint
+    default_entity_id: sensor.byme_climate_notte_setpoint
+    state: '{{ ((trigger.payload[1] + (100 if (trigger.payload[0] // 32) % 2 else 50)) / 10) | round(1) if trigger.payload[1]
+      <= 250 else none }}'
+    device_class: temperature
+    unit_of_measurement: °C
+    state_class: measurement
+    attributes:
+      ultimo_telegramma: '{{ now().isoformat() }}'
+  - name: ByMe Notte Modalita
+    unique_id: byme_climate_notte_modalita
+    default_entity_id: sensor.byme_climate_notte_modalita
+    state: '{{ {0:''off'',1:''forced_off'',2:''off_a_tempo'',3:''antigelo'',4:''riduzione_notturna'',5:''riduzione_notturna_a_tempo'',6:''manuale'',7:''manuale_a_tempo'',8:''automatico''}.get(trigger.payload[0]
+      % 16, ''sconosciuto'') }}'
+    attributes:
+      ultimo_telegramma: '{{ now().isoformat() }}'
+      payload_hex: '{{ ''%02X %02X %02X %02X'' | format(*trigger.payload) }}'
+      sorgente: '{{ trigger.source }}'
+      stagione: '{{ ''condizionamento'' if (trigger.payload[0] // 32) % 2 else ''riscaldamento'' }}'
+      rele_bit: '{{ trigger.payload[0] // 128 }}'
+      centralizzato_bit: '{{ (trigger.payload[0] // 16) % 2 }}'
+      terziario_bit: '{{ (trigger.payload[0] // 64) % 2 }}'
+      temporizzazione_raw: '{{ trigger.payload[2] % 128 }}'
+- triggers:
+  - trigger: knx.telegram
+    destination:
+    - 1/4/138
+    group_value_write: true
+    group_value_response: true
+    group_value_read: false
+    incoming: true
+    outgoing: false
+  conditions:
+  - condition: template
+    value_template: '{{ trigger.source == ''1.0.6'' and trigger.payload is sequence and trigger.payload is not string and
+      trigger.payload | length == 4 and (trigger.payload | select(''integer'') | list | length == 4) and (trigger.payload
+      | min >= 0) and (trigger.payload | max <= 255) }}'
+  sensor:
+  - name: ByMe Bagni Temperatura
+    unique_id: byme_climate_bagni_temperatura
+    default_entity_id: sensor.byme_climate_bagni_temperatura
+    state: '{{ (((trigger.payload[2] // 128) * 256 + trigger.payload[3] - 100) / 10) | round(1) }}'
+    device_class: temperature
+    unit_of_measurement: °C
+    state_class: measurement
+    attributes:
+      ultimo_telegramma: '{{ now().isoformat() }}'
+  - name: ByMe Bagni Setpoint
+    unique_id: byme_climate_bagni_setpoint
+    default_entity_id: sensor.byme_climate_bagni_setpoint
+    state: '{{ ((trigger.payload[1] + (100 if (trigger.payload[0] // 32) % 2 else 50)) / 10) | round(1) if trigger.payload[1]
+      <= 250 else none }}'
+    device_class: temperature
+    unit_of_measurement: °C
+    state_class: measurement
+    attributes:
+      ultimo_telegramma: '{{ now().isoformat() }}'
+  - name: ByMe Bagni Modalita
+    unique_id: byme_climate_bagni_modalita
+    default_entity_id: sensor.byme_climate_bagni_modalita
+    state: '{{ {0:''off'',1:''forced_off'',2:''off_a_tempo'',3:''antigelo'',4:''riduzione_notturna'',5:''riduzione_notturna_a_tempo'',6:''manuale'',7:''manuale_a_tempo'',8:''automatico''}.get(trigger.payload[0]
+      % 16, ''sconosciuto'') }}'
+    attributes:
+      ultimo_telegramma: '{{ now().isoformat() }}'
+      payload_hex: '{{ ''%02X %02X %02X %02X'' | format(*trigger.payload) }}'
+      sorgente: '{{ trigger.source }}'
+      stagione: '{{ ''condizionamento'' if (trigger.payload[0] // 32) % 2 else ''riscaldamento'' }}'
+      rele_bit: '{{ trigger.payload[0] // 128 }}'
+      centralizzato_bit: '{{ (trigger.payload[0] // 16) % 2 }}'
+      terziario_bit: '{{ (trigger.payload[0] // 64) % 2 }}'
+      temporizzazione_raw: '{{ trigger.payload[2] % 128 }}'
+# END BYME CLIMATE R1 STAGIONALE R2.2

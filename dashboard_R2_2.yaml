@@ -1,0 +1,49 @@
+type: grid
+columns: 3
+square: false
+cards:
+- type: vertical-stack
+  cards:
+  - type: thermostat
+    entity: climate.byme_giorno
+    name: Giorno
+    features:
+    - type: climate-hvac-modes
+  - type: conditional
+    conditions:
+    - condition: state
+      entity: sensor.byme_climate_giorno_modalita
+      state: forced_off
+    card:
+      type: markdown
+      content: ⚠️ **Blocco energetico attivo**
+- type: vertical-stack
+  cards:
+  - type: thermostat
+    entity: climate.byme_notte
+    name: Notte
+    features:
+    - type: climate-hvac-modes
+  - type: conditional
+    conditions:
+    - condition: state
+      entity: sensor.byme_climate_notte_modalita
+      state: forced_off
+    card:
+      type: markdown
+      content: ⚠️ **Blocco energetico attivo**
+- type: vertical-stack
+  cards:
+  - type: thermostat
+    entity: climate.byme_bagni
+    name: Bagni
+    features:
+    - type: climate-hvac-modes
+  - type: conditional
+    conditions:
+    - condition: state
+      entity: sensor.byme_climate_bagni_modalita
+      state: forced_off
+    card:
+      type: markdown
+      content: ⚠️ **Blocco energetico attivo**

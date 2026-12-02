@@ -1,0 +1,29 @@
+# BEGIN BYME CLIMATE R2 REFRESH
+- id: byme_climate_r2_refresh
+  alias: ByMe Climate R2 - lettura periodica
+  initial_state: true
+  mode: single
+  triggers:
+  - trigger: homeassistant
+    event: start
+  - trigger: time_pattern
+    minutes: /2
+  actions:
+  - delay:
+      seconds: 3
+  - action: knx.read
+    data:
+      address: 1/4/122
+  - delay:
+      seconds: 1
+  - action: knx.read
+    data:
+      address: 1/4/130
+  - delay:
+      seconds: 1
+  - action: knx.read
+    data:
+      address: 1/4/138
+  - delay:
+      seconds: 1
+# END BYME CLIMATE R2 REFRESH

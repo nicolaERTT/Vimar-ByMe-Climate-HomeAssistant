@@ -1,0 +1,44 @@
+BYME CLIMATE — FORMATO QUATTRO BYTE E RISCONTRI
+
+Giorno 1.0.4 / 1/4/122; Notte 1.0.39 / 1/4/130; Bagni 1.0.6 / 1/4/138.
+Report: byte 1 (indice 0) = modalità bassa nibble, centralizzato bit 0x10,
+stagione 0x20, terziario 0x40, relè 0x80.
+Secondo byte = setpoint raw; terzo byte: bit alto temperatura ambiente,
+7 bit bassi temporizzazione; quarto byte: temperatura ambiente bassa.
+Setpoint ordinario: inverno (raw+50)/10; estate (raw+100)/10.
+Ambiente: (((p[2] // 128)*256 + p[3])-100)/10. Raw timer p[2]%128.
+Comando: [modo+0x10+stagione,33,round(T*10)-offset,timer].
+Modi ordinari 0 OFF, 6 manuale, 8 AUTO. Modo 1 forced_off NON scrivibile.
+Stagione 0 inverno, 32 estate; offset 50 e 100 rispettivamente.
+Esempio reale inverno, 21,0: [22,33,160,0]. Esempio CANDIDATO estate,
+25,0: [54,33,150,0]. In estate OFF=48, COOL=54, AUTO=56.
+Il bit stagione viene conservato anche nella scrittura di modo e setpoint.
+Il secondo byte 33 e il timer preservato sono la baseline invernale.
+
+FONTI E QUALIFICAZIONE
+- Archivio utente Vimar_21509_Disassemblaggio_R1.zip, regione ARM_A0000000.asm.gz.
+  SHA256 del disassemblato decompresso:
+  ff9ede0ad584da3c17af3baa8af569ae05bf6040b8bdfb8f2a484d8e957006b8
+  Verificato confrontando il contenuto decompresso dell'archivio con la copia
+  analizzata. Riferimenti ARM all'encoder del formato quattro byte:
+  A015D6D8 e seguenti: composizione byte modalità e flag.
+  A015D828-A015D864: test bit 5, sottrazione 100 o 50, scrittura byte 2.
+  A015D898-A015D8C0: stessa distinzione nel ramo automatico di encoder.
+  A015DCB0-A015DD14: lettura dei flag e dei byte del report a quattro byte.
+  A015DD5C-A015DDA8: decodifica manuale aggiunta 100 o 50.
+  A015E0E4-A015E10C: temperatura ambiente, bit alto e offset 100.
+  Queste evidenze supportano l'estensione stagionale, non la dimostrano sul
+  dispositivo reale. Nessuna porzione di codice firmware è incorporata.
+- Vimar, manuale 20514 (pagina italiana, campo di regolazione e parametri):
+  https://www.vimar.com/irj/go/km/docs/z_catalogo/DOCUMENT/ZIS_49400465B0_FI.54602.pdf
+  Verificata pagina 3 del PDF: inverno 5-30 °C, estate 10-35 °C; cambio
+  riscaldamento/condizionamento impostabile dalla centrale.
+- Schema Template Climate della versione HA 2026.11.0:
+  https://raw.githubusercontent.com/home-assistant/core/2026.11.0/homeassistant/components/template/climate.py
+  CLIMATE_COMMON_SCHEMA, modalità template, limiti temperatura statici float.
+- Feature dashboard, lista hvac_modes omissibile:
+  https://www.home-assistant.io/dashboards/features/#climate-hvac-modes
+- Riscontri reali invernali e test di protezione: conversazione del 01/12/2026.
+  R2.1: tre entità caricate; su Giorno setpoint/auto/off/heat collaudati;
+  su Bagni forced_off preservato nel tentativo di modifica. Non prova
+  atomica e non prova estiva. R2.2: solo verifiche offline.

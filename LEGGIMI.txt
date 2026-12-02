@@ -1,0 +1,100 @@
+BYME CLIMATE R2.2 — CANDIDATO STAGIONALE
+Home Assistant Core 2026.11.0 | Vimar 20514 firmware 14 | Centrale 21509
+
+OBIETTIVO
+La centrale Vimar mantiene il controllo esclusivo della stagione. Le entita HA
+seguono il bit 0x20 dei report reali: inverno = heat, estate = cool; auto e off
+restano disponibili. Il relè attivo si traduce in heating o cooling. I tre ID
+climate.byme_giorno, climate.byme_notte, climate.byme_bagni non cambiano.
+Non vengono inviati comandi di cambio stagione.
+
+BASELINE
+R1 e R2.1 installate dall'utente, con refresh ogni 2 minuti e protezioni.
+Riscontri reali precedenti: Giorno 20,9 -> 21,0 tramite Climate, AUTO, OFF,
+ritorno in manuale e ripristino 20,9. Notte 20,4 -> 20,5 via KNX; mantenuto
+20,5 nell'ultimo riscontro. Bagni 21,4 -> 21,5 -> 21,4, timer raw 6.
+Test R2.1 in forced_off: tentativo di setpoint 21,5 sui Bagni con report
+[17,164,134,57] invariato. Le schede native ricevono gli stati reali.
+Non tutti i comandi sono stati provati su ciascuna zona. L'estate non è
+ancora stata verificata sul bus reale.
+
+CONTENUTO
+ template_ByMe_Climate_R2_2_blocco.yaml: R1 e R2.2 INSIEME (opzione A).
+ template_R1_stagionale_R2_2.yaml: solo i tre blocchi R1 (opzione B).
+ template_R2_2_append.yaml: solo il blocco Climate R2.2 (opzione B).
+ dashboard_R2_2.yaml: sostituzione opzionale della griglia di tre schede.
+ automations_R2_refresh_GIA_INSTALLATA.yaml: copia di riferimento, NON aggiungere.
+ rollback/: copie esatte dei due file baseline R1 e R2.1.
+ PROTOCOLLO.txt, TEST_OFFLINE.txt, test_offline.py, SHA256SUMS.txt.
+
+INSTALLAZIONE CONTROLLATA (nessuna scrittura KNX durante la fase 1)
+1. Salvare una copia dell'attuale /config/template.yaml e del YAML delle
+   schede dashboard interessate. Non sovrascrivere l'intero template.yaml.
+2. Se i due blocchi ByMe sono contigui, usare l'opzione A: sostituire solo
+   l'intera sezione ByMe, dal commento '# ByMe Climate R1 - appendere in fondo
+   a template.yaml (NON sostituire).' fino a '# END BYME CLIMATE R2.1',
+   inclusi, con template_ByMe_Climate_R2_2_blocco.yaml.
+   Se i blocchi non sono contigui, usare l'opzione B: sostituire i tre blocchi
+   R1 con trigger KNX 1/4/122, 1/4/130, 1/4/138 e i loro nove sensori;
+   poi sostituire il blocco BEGIN/END R2.1 con il file R2.2. Non toccare
+   gli altri template. A e B sono alternative, non usare entrambe.
+3. Controllare configurazione da Strumenti per sviluppatori -> YAML.
+   Se il controllo non passa, ripristinare il backup e fermarsi.
+4. Ricaricare entità Template come già effettuato per R2.1. Nessun riavvio
+   necessario se il reload va a buon fine. Il refresh installato provvederà
+   alla lettura; non duplicare automazioni. Se occorre verificare subito,
+   usare knx.read (solo lettura) per ciascun indirizzo, separatamente.
+5. Primo collaudo: solo verifica stato, setpoint, temperatura, stagione,
+   hvac_modes e hvac_action delle tre entità, confrontare con termostati.
+   In inverno le modalità devono essere off, heat, auto e i dati invariati.
+   Non cambiare stagione alla centrale solo per il test se ciò disturberebbe
+   la climatizzazione. Non eseguire scritture se i dati non coincidono.
+6. Dopo il controllo, modificare ogni scheda esistente: eliminare soltanto
+   la lista esplicita hvac_modes sotto la feature climate-hvac-modes.
+   Lasciare la feature stessa. Verranno mostrate le modalità dell'entità.
+   La griglia dashboard_R2_2.yaml contiene già questa configurazione e gli
+   avvisi condizionali forced_off. Le altre schede conservano grid_options.
+7. Solo in seguito, concordare un test di regressione invernale e ripristino
+   di una variazione di 0,1 °C. Al cambio stagionale effettuato dalla centrale,
+   confrontare prima i report KNX estivi con i valori sul display (nessuna
+   scrittura). Poi un test controllato del setpoint, modalità e ripristino,
+   quindi protezione del forced_off anche in estate. Non ripetere una
+   scrittura inattesa; fermare il test. Il firmware non equivale a prova E2E.
+
+LIMITI E DECISIONI
+- HA 2026.11.0: hvac_modes è template, min_temperature e max_temperature
+  sono numeri statici. UI 5-35 °C; azione con limiti stagionali reali 5-30
+  (inverno) o 10-35 (estate), verificati prima dell'invio. Un valore fuori
+  stagione eventualmente selezionabile nella UI viene rifiutato, non inviato.
+  Gli attributi byme_setpoint_min/max indicano i limiti della stagione.
+- Il campo di stagione arriva dal report del termostato, non dal calendario.
+  Ogni scrittura usa una lettura fresca del dispositivo e conserva il bit
+  stagione. Richiesta heat in estate o cool in inverno rifiutata. Nessun
+  cambio stagione automatico. Cambio simultaneo nella finestra read/send:
+  non esiste lock atomico KNX; stesso limite per l'automazione energetica.
+- Restano i vincoli R2.1: solo modi ordinari centralizzati (off, manuale,
+  automatico; forced_off visibile ma non scrivibile), flag terziario zero,
+  setpoint modificabile solo in manuale, timer preservato, byte 2 = 33
+  secondo i test storici. Altri modi/flag non qualificati vengono bloccati.
+- Guardie risposta: rispetto a R2.1, ora i campi source/payload mancanti
+  vengono rifiutati esplicitamente; il vecchio codice avrebbe interrotto
+  l'azione per campo indefinito. Sorgente/forma/range e post-lettura conservati.
+- Il comportamento di setpoint in AUTO -> OFF dipende dal dispositivo e
+  non è stato alterato. In AUTO la programmazione può modificare il setpoint.
+- R1 cambia solo il decoder del secondo byte per tener conto della stagione.
+  L'interpretazione estiva di tutti i modi ordinari deve essere confermata
+  sui 20514 reali. Nessun controllo sul firmware realmente installato
+  nella centrale, il pacchetto analizzato è 6.01.000.
+- Nessuna modifica a KNX, ByMe Sync, automazioni o switch energetici.
+  Evitare vecchie entità Climate e pulsanti TMP1/TMP2 con payload invernali
+  hardcoded. Non usare pulsanti legacy per il collaudo estivo.
+- Test offline: parsing PyYAML, template Jinja e simulazione con risposte
+  sintetiche; non sono test runtime Home Assistant né collaudo del bus.
+
+ROLLBACK
+Ripristinare la copia completa del proprio template.yaml, oppure sostituire
+soltanto i due blocchi ByMe con i file baseline in rollback/. Controllare
+configurazione e ricaricare Template. Ripristinare anche le schede dal backup
+se necessario. Le automazioni, gli switch e ByMe Sync non vanno toccati.
+Se si torna a R2.1 mentre la stagione è estiva, Climate risulterà non
+supportato: usare la centrale per il controllo (non forzare l'inverno da HA).

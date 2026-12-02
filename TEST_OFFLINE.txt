@@ -1,0 +1,10 @@
+YAML parse: OK; Jinja syntax: 150 expressions OK
+encoder_flags : 3840 PASS
+winter_regression : 1536 PASS
+decode : 1536 PASS
+state : 48 PASS
+bounds : 1518 PASS
+bad_response : 108 PASS
+post_read : 96 PASS
+TOTAL: 8682 synthetic cases/checks PASS
+Not a Home Assistant runtime test and no real KNX traffic.

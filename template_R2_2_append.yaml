@@ -1,0 +1,459 @@
+# BEGIN BYME CLIMATE R2.2
+- climate:
+  - name: ByMe Giorno
+    unique_id: byme_climate_r2_giorno
+    default_entity_id: climate.byme_giorno
+    optimistic: false
+    availability: '{{ has_value(''sensor.byme_climate_giorno_temperatura'') and has_value(''sensor.byme_climate_giorno_setpoint'')
+      and states(''sensor.byme_climate_giorno_modalita'') in [''off'',''forced_off'',''manuale'',''automatico''] and state_attr(''sensor.byme_climate_giorno_modalita'',''stagione'')
+      in [''riscaldamento'',''condizionamento''] and state_attr(''sensor.byme_climate_giorno_modalita'',''centralizzato_bit'')
+      == 1 and state_attr(''sensor.byme_climate_giorno_modalita'',''terziario_bit'') == 0 and (as_timestamp(now()) - as_timestamp(state_attr(''sensor.byme_climate_giorno_modalita'',''ultimo_telegramma''),
+      0)) < 300 }}'
+    current_temperature: '{{ states(''sensor.byme_climate_giorno_temperatura'') | float(none) }}'
+    target_temperature: '{{ states(''sensor.byme_climate_giorno_setpoint'') | float(none) }}'
+    temperature_unit: °C
+    precision: 0.1
+    target_temperature_step: 0.1
+    min_temperature: 5
+    max_temperature: 35
+    hvac_modes: '{{ [''off'',''cool'',''auto''] if (state_attr(''sensor.byme_climate_giorno_modalita'', ''stagione'') == ''condizionamento'')
+      else [''off'',''heat'',''auto''] if state_attr(''sensor.byme_climate_giorno_modalita'', ''stagione'') == ''riscaldamento''
+      else [] }}'
+    hvac_mode: '{{ {''off'':''off'',''forced_off'':''off'',''manuale'':(''cool'' if (state_attr(''sensor.byme_climate_giorno_modalita'',
+      ''stagione'') == ''condizionamento'') else ''heat''),''automatico'':''auto''}.get(states(''sensor.byme_climate_giorno_modalita''),
+      ''off'') }}'
+    hvac_action: '{{ ''off'' if states(''sensor.byme_climate_giorno_modalita'') in [''off'',''forced_off''] else (''cooling''
+      if (state_attr(''sensor.byme_climate_giorno_modalita'', ''stagione'') == ''condizionamento'') else ''heating'') if state_attr(''sensor.byme_climate_giorno_modalita'',''rele_bit'')
+      == 1 else ''idle'' }}'
+    attributes:
+      byme_modalita: '{{ states(''sensor.byme_climate_giorno_modalita'') }}'
+      byme_blocco_energetico: '{{ is_state(''sensor.byme_climate_giorno_modalita'',''forced_off'') }}'
+      byme_temporizzazione: '{{ state_attr(''sensor.byme_climate_giorno_modalita'',''temporizzazione_raw'') }}'
+      byme_stagione: '{{ state_attr(''sensor.byme_climate_giorno_modalita'', ''stagione'') }}'
+      byme_setpoint_min: '{{ 10 if (state_attr(''sensor.byme_climate_giorno_modalita'', ''stagione'') == ''condizionamento'')
+        else 5 }}'
+      byme_setpoint_max: '{{ 35 if (state_attr(''sensor.byme_climate_giorno_modalita'', ''stagione'') == ''condizionamento'')
+        else 30 }}'
+    set_temperature:
+    - action: knx.read
+      data:
+        address: 1/4/122
+      response_variable: prima
+    - if:
+      - condition: template
+        value_template: '{{ not (prima is mapping and prima.get(''source'') == ''1.0.4'' and prima.get(''payload'') is sequence
+          and prima.payload is not string and prima.payload is not mapping and prima.payload | length == 4 and prima.payload
+          | select(''integer'') | list | length == 4 and prima.payload | min >= 0 and prima.payload | max <= 255) }}'
+      then:
+      - stop: 'Risposta KNX non valida o sorgente inattesa: nessuna scrittura.'
+        error: true
+    - variables:
+        p: '{{ prima.payload }}'
+        modo: '{{ prima.payload[0] % 16 }}'
+        timer: '{{ prima.payload[2] % 128 }}'
+        estate: '{{ (prima.payload[0] // 32) % 2 == 1 }}'
+    - if:
+      - condition: template
+        value_template: '{{ not (p[0] % 128 in [16, 22, 24, 48, 54, 56] and p[1] <= 250) }}'
+      then:
+      - stop: 'Modalita non qualificata, spegnimento forzato, stagione o flag non supportati: nessuna scrittura.'
+        error: true
+    - if:
+      - condition: template
+        value_template: '{{ not (modo == 6 and is_number(temperature) and (10 if estate else 5) <= temperature | float <=
+          (35 if estate else 30)) }}'
+      then:
+      - stop: 'Setpoint modificabile solo in manuale: inverno 5-30 °C, estate 10-35 °C.'
+        error: true
+    - variables:
+        codice: '{{ 54 if estate else 22 }}'
+        target_raw: '{{ ((temperature | float * 10) | round(0) | int) - (100 if estate else 50) }}'
+    - action: knx.send
+      data:
+        address: 1/4/122
+        response: false
+        payload: '{{ [codice | int, 33, target_raw | int, timer | int] }}'
+    - delay:
+        seconds: 1
+    - action: knx.read
+      data:
+        address: 1/4/122
+      response_variable: dopo
+    - if:
+      - condition: template
+        value_template: '{{ not (dopo is mapping and dopo.get(''source'') == ''1.0.4'' and dopo.get(''payload'') is sequence
+          and dopo.payload is not string and dopo.payload is not mapping and dopo.payload | length == 4 and dopo.payload |
+          select(''integer'') | list | length == 4 and dopo.payload | min >= 0 and dopo.payload | max <= 255) }}'
+      then:
+      - stop: 'Scrittura inviata ma risposta non valida: non ripetere automaticamente.'
+        error: true
+    - if:
+      - condition: template
+        value_template: '{{ not (dopo.payload[0] % 128 == codice | int and dopo.payload[2] % 128 == timer | int and dopo.payload[1]
+          == target_raw | int) }}'
+      then:
+      - stop: 'Scrittura inviata ma stato finale inatteso: controllare il termostato, nessun reinvio.'
+        error: true
+    set_hvac_mode:
+    - action: knx.read
+      data:
+        address: 1/4/122
+      response_variable: prima
+    - if:
+      - condition: template
+        value_template: '{{ not (prima is mapping and prima.get(''source'') == ''1.0.4'' and prima.get(''payload'') is sequence
+          and prima.payload is not string and prima.payload is not mapping and prima.payload | length == 4 and prima.payload
+          | select(''integer'') | list | length == 4 and prima.payload | min >= 0 and prima.payload | max <= 255) }}'
+      then:
+      - stop: 'Risposta KNX non valida o sorgente inattesa: nessuna scrittura.'
+        error: true
+    - variables:
+        p: '{{ prima.payload }}'
+        modo: '{{ prima.payload[0] % 16 }}'
+        timer: '{{ prima.payload[2] % 128 }}'
+        estate: '{{ (prima.payload[0] // 32) % 2 == 1 }}'
+    - if:
+      - condition: template
+        value_template: '{{ not (p[0] % 128 in [16, 22, 24, 48, 54, 56] and p[1] <= 250) }}'
+      then:
+      - stop: 'Modalita non qualificata, spegnimento forzato, stagione o flag non supportati: nessuna scrittura.'
+        error: true
+    - if:
+      - condition: template
+        value_template: '{{ not (hvac_mode in ([''off'',''cool'',''auto''] if estate else [''off'',''heat'',''auto''])) }}'
+      then:
+      - stop: 'Modalita non consentita nella stagione reale: cambiare stagione soltanto dalla centrale Vimar.'
+        error: true
+    - variables:
+        codice: '{{ {''off'':16,''heat'':22,''cool'':22,''auto'':24}[hvac_mode] + (32 if estate else 0) }}'
+        target_raw: '{{ p[1] }}'
+    - action: knx.send
+      data:
+        address: 1/4/122
+        response: false
+        payload: '{{ [codice | int, 33, target_raw | int, timer | int] }}'
+    - delay:
+        seconds: 1
+    - action: knx.read
+      data:
+        address: 1/4/122
+      response_variable: dopo
+    - if:
+      - condition: template
+        value_template: '{{ not (dopo is mapping and dopo.get(''source'') == ''1.0.4'' and dopo.get(''payload'') is sequence
+          and dopo.payload is not string and dopo.payload is not mapping and dopo.payload | length == 4 and dopo.payload |
+          select(''integer'') | list | length == 4 and dopo.payload | min >= 0 and dopo.payload | max <= 255) }}'
+      then:
+      - stop: 'Scrittura inviata ma risposta non valida: non ripetere automaticamente.'
+        error: true
+    - if:
+      - condition: template
+        value_template: '{{ not (dopo.payload[0] % 128 == codice | int and dopo.payload[2] % 128 == timer | int) }}'
+      then:
+      - stop: 'Scrittura inviata ma stato finale inatteso: controllare il termostato, nessun reinvio.'
+        error: true
+  - name: ByMe Notte
+    unique_id: byme_climate_r2_notte
+    default_entity_id: climate.byme_notte
+    optimistic: false
+    availability: '{{ has_value(''sensor.byme_climate_notte_temperatura'') and has_value(''sensor.byme_climate_notte_setpoint'')
+      and states(''sensor.byme_climate_notte_modalita'') in [''off'',''forced_off'',''manuale'',''automatico''] and state_attr(''sensor.byme_climate_notte_modalita'',''stagione'')
+      in [''riscaldamento'',''condizionamento''] and state_attr(''sensor.byme_climate_notte_modalita'',''centralizzato_bit'')
+      == 1 and state_attr(''sensor.byme_climate_notte_modalita'',''terziario_bit'') == 0 and (as_timestamp(now()) - as_timestamp(state_attr(''sensor.byme_climate_notte_modalita'',''ultimo_telegramma''),
+      0)) < 300 }}'
+    current_temperature: '{{ states(''sensor.byme_climate_notte_temperatura'') | float(none) }}'
+    target_temperature: '{{ states(''sensor.byme_climate_notte_setpoint'') | float(none) }}'
+    temperature_unit: °C
+    precision: 0.1
+    target_temperature_step: 0.1
+    min_temperature: 5
+    max_temperature: 35
+    hvac_modes: '{{ [''off'',''cool'',''auto''] if (state_attr(''sensor.byme_climate_notte_modalita'', ''stagione'') == ''condizionamento'')
+      else [''off'',''heat'',''auto''] if state_attr(''sensor.byme_climate_notte_modalita'', ''stagione'') == ''riscaldamento''
+      else [] }}'
+    hvac_mode: '{{ {''off'':''off'',''forced_off'':''off'',''manuale'':(''cool'' if (state_attr(''sensor.byme_climate_notte_modalita'',
+      ''stagione'') == ''condizionamento'') else ''heat''),''automatico'':''auto''}.get(states(''sensor.byme_climate_notte_modalita''),
+      ''off'') }}'
+    hvac_action: '{{ ''off'' if states(''sensor.byme_climate_notte_modalita'') in [''off'',''forced_off''] else (''cooling''
+      if (state_attr(''sensor.byme_climate_notte_modalita'', ''stagione'') == ''condizionamento'') else ''heating'') if state_attr(''sensor.byme_climate_notte_modalita'',''rele_bit'')
+      == 1 else ''idle'' }}'
+    attributes:
+      byme_modalita: '{{ states(''sensor.byme_climate_notte_modalita'') }}'
+      byme_blocco_energetico: '{{ is_state(''sensor.byme_climate_notte_modalita'',''forced_off'') }}'
+      byme_temporizzazione: '{{ state_attr(''sensor.byme_climate_notte_modalita'',''temporizzazione_raw'') }}'
+      byme_stagione: '{{ state_attr(''sensor.byme_climate_notte_modalita'', ''stagione'') }}'
+      byme_setpoint_min: '{{ 10 if (state_attr(''sensor.byme_climate_notte_modalita'', ''stagione'') == ''condizionamento'')
+        else 5 }}'
+      byme_setpoint_max: '{{ 35 if (state_attr(''sensor.byme_climate_notte_modalita'', ''stagione'') == ''condizionamento'')
+        else 30 }}'
+    set_temperature:
+    - action: knx.read
+      data:
+        address: 1/4/130
+      response_variable: prima
+    - if:
+      - condition: template
+        value_template: '{{ not (prima is mapping and prima.get(''source'') == ''1.0.39'' and prima.get(''payload'') is sequence
+          and prima.payload is not string and prima.payload is not mapping and prima.payload | length == 4 and prima.payload
+          | select(''integer'') | list | length == 4 and prima.payload | min >= 0 and prima.payload | max <= 255) }}'
+      then:
+      - stop: 'Risposta KNX non valida o sorgente inattesa: nessuna scrittura.'
+        error: true
+    - variables:
+        p: '{{ prima.payload }}'
+        modo: '{{ prima.payload[0] % 16 }}'
+        timer: '{{ prima.payload[2] % 128 }}'
+        estate: '{{ (prima.payload[0] // 32) % 2 == 1 }}'
+    - if:
+      - condition: template
+        value_template: '{{ not (p[0] % 128 in [16, 22, 24, 48, 54, 56] and p[1] <= 250) }}'
+      then:
+      - stop: 'Modalita non qualificata, spegnimento forzato, stagione o flag non supportati: nessuna scrittura.'
+        error: true
+    - if:
+      - condition: template
+        value_template: '{{ not (modo == 6 and is_number(temperature) and (10 if estate else 5) <= temperature | float <=
+          (35 if estate else 30)) }}'
+      then:
+      - stop: 'Setpoint modificabile solo in manuale: inverno 5-30 °C, estate 10-35 °C.'
+        error: true
+    - variables:
+        codice: '{{ 54 if estate else 22 }}'
+        target_raw: '{{ ((temperature | float * 10) | round(0) | int) - (100 if estate else 50) }}'
+    - action: knx.send
+      data:
+        address: 1/4/130
+        response: false
+        payload: '{{ [codice | int, 33, target_raw | int, timer | int] }}'
+    - delay:
+        seconds: 1
+    - action: knx.read
+      data:
+        address: 1/4/130
+      response_variable: dopo
+    - if:
+      - condition: template
+        value_template: '{{ not (dopo is mapping and dopo.get(''source'') == ''1.0.39'' and dopo.get(''payload'') is sequence
+          and dopo.payload is not string and dopo.payload is not mapping and dopo.payload | length == 4 and dopo.payload |
+          select(''integer'') | list | length == 4 and dopo.payload | min >= 0 and dopo.payload | max <= 255) }}'
+      then:
+      - stop: 'Scrittura inviata ma risposta non valida: non ripetere automaticamente.'
+        error: true
+    - if:
+      - condition: template
+        value_template: '{{ not (dopo.payload[0] % 128 == codice | int and dopo.payload[2] % 128 == timer | int and dopo.payload[1]
+          == target_raw | int) }}'
+      then:
+      - stop: 'Scrittura inviata ma stato finale inatteso: controllare il termostato, nessun reinvio.'
+        error: true
+    set_hvac_mode:
+    - action: knx.read
+      data:
+        address: 1/4/130
+      response_variable: prima
+    - if:
+      - condition: template
+        value_template: '{{ not (prima is mapping and prima.get(''source'') == ''1.0.39'' and prima.get(''payload'') is sequence
+          and prima.payload is not string and prima.payload is not mapping and prima.payload | length == 4 and prima.payload
+          | select(''integer'') | list | length == 4 and prima.payload | min >= 0 and prima.payload | max <= 255) }}'
+      then:
+      - stop: 'Risposta KNX non valida o sorgente inattesa: nessuna scrittura.'
+        error: true
+    - variables:
+        p: '{{ prima.payload }}'
+        modo: '{{ prima.payload[0] % 16 }}'
+        timer: '{{ prima.payload[2] % 128 }}'
+        estate: '{{ (prima.payload[0] // 32) % 2 == 1 }}'
+    - if:
+      - condition: template
+        value_template: '{{ not (p[0] % 128 in [16, 22, 24, 48, 54, 56] and p[1] <= 250) }}'
+      then:
+      - stop: 'Modalita non qualificata, spegnimento forzato, stagione o flag non supportati: nessuna scrittura.'
+        error: true
+    - if:
+      - condition: template
+        value_template: '{{ not (hvac_mode in ([''off'',''cool'',''auto''] if estate else [''off'',''heat'',''auto''])) }}'
+      then:
+      - stop: 'Modalita non consentita nella stagione reale: cambiare stagione soltanto dalla centrale Vimar.'
+        error: true
+    - variables:
+        codice: '{{ {''off'':16,''heat'':22,''cool'':22,''auto'':24}[hvac_mode] + (32 if estate else 0) }}'
+        target_raw: '{{ p[1] }}'
+    - action: knx.send
+      data:
+        address: 1/4/130
+        response: false
+        payload: '{{ [codice | int, 33, target_raw | int, timer | int] }}'
+    - delay:
+        seconds: 1
+    - action: knx.read
+      data:
+        address: 1/4/130
+      response_variable: dopo
+    - if:
+      - condition: template
+        value_template: '{{ not (dopo is mapping and dopo.get(''source'') == ''1.0.39'' and dopo.get(''payload'') is sequence
+          and dopo.payload is not string and dopo.payload is not mapping and dopo.payload | length == 4 and dopo.payload |
+          select(''integer'') | list | length == 4 and dopo.payload | min >= 0 and dopo.payload | max <= 255) }}'
+      then:
+      - stop: 'Scrittura inviata ma risposta non valida: non ripetere automaticamente.'
+        error: true
+    - if:
+      - condition: template
+        value_template: '{{ not (dopo.payload[0] % 128 == codice | int and dopo.payload[2] % 128 == timer | int) }}'
+      then:
+      - stop: 'Scrittura inviata ma stato finale inatteso: controllare il termostato, nessun reinvio.'
+        error: true
+  - name: ByMe Bagni
+    unique_id: byme_climate_r2_bagni
+    default_entity_id: climate.byme_bagni
+    optimistic: false
+    availability: '{{ has_value(''sensor.byme_climate_bagni_temperatura'') and has_value(''sensor.byme_climate_bagni_setpoint'')
+      and states(''sensor.byme_climate_bagni_modalita'') in [''off'',''forced_off'',''manuale'',''automatico''] and state_attr(''sensor.byme_climate_bagni_modalita'',''stagione'')
+      in [''riscaldamento'',''condizionamento''] and state_attr(''sensor.byme_climate_bagni_modalita'',''centralizzato_bit'')
+      == 1 and state_attr(''sensor.byme_climate_bagni_modalita'',''terziario_bit'') == 0 and (as_timestamp(now()) - as_timestamp(state_attr(''sensor.byme_climate_bagni_modalita'',''ultimo_telegramma''),
+      0)) < 300 }}'
+    current_temperature: '{{ states(''sensor.byme_climate_bagni_temperatura'') | float(none) }}'
+    target_temperature: '{{ states(''sensor.byme_climate_bagni_setpoint'') | float(none) }}'
+    temperature_unit: °C
+    precision: 0.1
+    target_temperature_step: 0.1
+    min_temperature: 5
+    max_temperature: 35
+    hvac_modes: '{{ [''off'',''cool'',''auto''] if (state_attr(''sensor.byme_climate_bagni_modalita'', ''stagione'') == ''condizionamento'')
+      else [''off'',''heat'',''auto''] if state_attr(''sensor.byme_climate_bagni_modalita'', ''stagione'') == ''riscaldamento''
+      else [] }}'
+    hvac_mode: '{{ {''off'':''off'',''forced_off'':''off'',''manuale'':(''cool'' if (state_attr(''sensor.byme_climate_bagni_modalita'',
+      ''stagione'') == ''condizionamento'') else ''heat''),''automatico'':''auto''}.get(states(''sensor.byme_climate_bagni_modalita''),
+      ''off'') }}'
+    hvac_action: '{{ ''off'' if states(''sensor.byme_climate_bagni_modalita'') in [''off'',''forced_off''] else (''cooling''
+      if (state_attr(''sensor.byme_climate_bagni_modalita'', ''stagione'') == ''condizionamento'') else ''heating'') if state_attr(''sensor.byme_climate_bagni_modalita'',''rele_bit'')
+      == 1 else ''idle'' }}'
+    attributes:
+      byme_modalita: '{{ states(''sensor.byme_climate_bagni_modalita'') }}'
+      byme_blocco_energetico: '{{ is_state(''sensor.byme_climate_bagni_modalita'',''forced_off'') }}'
+      byme_temporizzazione: '{{ state_attr(''sensor.byme_climate_bagni_modalita'',''temporizzazione_raw'') }}'
+      byme_stagione: '{{ state_attr(''sensor.byme_climate_bagni_modalita'', ''stagione'') }}'
+      byme_setpoint_min: '{{ 10 if (state_attr(''sensor.byme_climate_bagni_modalita'', ''stagione'') == ''condizionamento'')
+        else 5 }}'
+      byme_setpoint_max: '{{ 35 if (state_attr(''sensor.byme_climate_bagni_modalita'', ''stagione'') == ''condizionamento'')
+        else 30 }}'
+    set_temperature:
+    - action: knx.read
+      data:
+        address: 1/4/138
+      response_variable: prima
+    - if:
+      - condition: template
+        value_template: '{{ not (prima is mapping and prima.get(''source'') == ''1.0.6'' and prima.get(''payload'') is sequence
+          and prima.payload is not string and prima.payload is not mapping and prima.payload | length == 4 and prima.payload
+          | select(''integer'') | list | length == 4 and prima.payload | min >= 0 and prima.payload | max <= 255) }}'
+      then:
+      - stop: 'Risposta KNX non valida o sorgente inattesa: nessuna scrittura.'
+        error: true
+    - variables:
+        p: '{{ prima.payload }}'
+        modo: '{{ prima.payload[0] % 16 }}'
+        timer: '{{ prima.payload[2] % 128 }}'
+        estate: '{{ (prima.payload[0] // 32) % 2 == 1 }}'
+    - if:
+      - condition: template
+        value_template: '{{ not (p[0] % 128 in [16, 22, 24, 48, 54, 56] and p[1] <= 250) }}'
+      then:
+      - stop: 'Modalita non qualificata, spegnimento forzato, stagione o flag non supportati: nessuna scrittura.'
+        error: true
+    - if:
+      - condition: template
+        value_template: '{{ not (modo == 6 and is_number(temperature) and (10 if estate else 5) <= temperature | float <=
+          (35 if estate else 30)) }}'
+      then:
+      - stop: 'Setpoint modificabile solo in manuale: inverno 5-30 °C, estate 10-35 °C.'
+        error: true
+    - variables:
+        codice: '{{ 54 if estate else 22 }}'
+        target_raw: '{{ ((temperature | float * 10) | round(0) | int) - (100 if estate else 50) }}'
+    - action: knx.send
+      data:
+        address: 1/4/138
+        response: false
+        payload: '{{ [codice | int, 33, target_raw | int, timer | int] }}'
+    - delay:
+        seconds: 1
+    - action: knx.read
+      data:
+        address: 1/4/138
+      response_variable: dopo
+    - if:
+      - condition: template
+        value_template: '{{ not (dopo is mapping and dopo.get(''source'') == ''1.0.6'' and dopo.get(''payload'') is sequence
+          and dopo.payload is not string and dopo.payload is not mapping and dopo.payload | length == 4 and dopo.payload |
+          select(''integer'') | list | length == 4 and dopo.payload | min >= 0 and dopo.payload | max <= 255) }}'
+      then:
+      - stop: 'Scrittura inviata ma risposta non valida: non ripetere automaticamente.'
+        error: true
+    - if:
+      - condition: template
+        value_template: '{{ not (dopo.payload[0] % 128 == codice | int and dopo.payload[2] % 128 == timer | int and dopo.payload[1]
+          == target_raw | int) }}'
+      then:
+      - stop: 'Scrittura inviata ma stato finale inatteso: controllare il termostato, nessun reinvio.'
+        error: true
+    set_hvac_mode:
+    - action: knx.read
+      data:
+        address: 1/4/138
+      response_variable: prima
+    - if:
+      - condition: template
+        value_template: '{{ not (prima is mapping and prima.get(''source'') == ''1.0.6'' and prima.get(''payload'') is sequence
+          and prima.payload is not string and prima.payload is not mapping and prima.payload | length == 4 and prima.payload
+          | select(''integer'') | list | length == 4 and prima.payload | min >= 0 and prima.payload | max <= 255) }}'
+      then:
+      - stop: 'Risposta KNX non valida o sorgente inattesa: nessuna scrittura.'
+        error: true
+    - variables:
+        p: '{{ prima.payload }}'
+        modo: '{{ prima.payload[0] % 16 }}'
+        timer: '{{ prima.payload[2] % 128 }}'
+        estate: '{{ (prima.payload[0] // 32) % 2 == 1 }}'
+    - if:
+      - condition: template
+        value_template: '{{ not (p[0] % 128 in [16, 22, 24, 48, 54, 56] and p[1] <= 250) }}'
+      then:
+      - stop: 'Modalita non qualificata, spegnimento forzato, stagione o flag non supportati: nessuna scrittura.'
+        error: true
+    - if:
+      - condition: template
+        value_template: '{{ not (hvac_mode in ([''off'',''cool'',''auto''] if estate else [''off'',''heat'',''auto''])) }}'
+      then:
+      - stop: 'Modalita non consentita nella stagione reale: cambiare stagione soltanto dalla centrale Vimar.'
+        error: true
+    - variables:
+        codice: '{{ {''off'':16,''heat'':22,''cool'':22,''auto'':24}[hvac_mode] + (32 if estate else 0) }}'
+        target_raw: '{{ p[1] }}'
+    - action: knx.send
+      data:
+        address: 1/4/138
+        response: false
+        payload: '{{ [codice | int, 33, target_raw | int, timer | int] }}'
+    - delay:
+        seconds: 1
+    - action: knx.read
+      data:
+        address: 1/4/138
+      response_variable: dopo
+    - if:
+      - condition: template
+        value_template: '{{ not (dopo is mapping and dopo.get(''source'') == ''1.0.6'' and dopo.get(''payload'') is sequence
+          and dopo.payload is not string and dopo.payload is not mapping and dopo.payload | length == 4 and dopo.payload |
+          select(''integer'') | list | length == 4 and dopo.payload | min >= 0 and dopo.payload | max <= 255) }}'
+      then:
+      - stop: 'Scrittura inviata ma risposta non valida: non ripetere automaticamente.'
+        error: true
+    - if:
+      - condition: template
+        value_template: '{{ not (dopo.payload[0] % 128 == codice | int and dopo.payload[2] % 128 == timer | int) }}'
+      then:
+      - stop: 'Scrittura inviata ma stato finale inatteso: controllare il termostato, nessun reinvio.'
+        error: true
+# END BYME CLIMATE R2.2
